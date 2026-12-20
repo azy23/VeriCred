@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
   Camera,
@@ -367,37 +368,24 @@ export default function VerifierPWA() {
           </section>
         )}
 
-        {/* Synced Universities List */}
-        <section className="bg-white rounded-3xl shadow-sm border border-slate-200 p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-indigo-600" />
-            <h3 className="font-semibold text-slate-800 text-sm">
-              Trusted Universities ({registry.length})
-            </h3>
-          </div>
-          {registry.length === 0 ? (
-            <p className="text-xs text-slate-500 text-center py-4 bg-slate-50 rounded-xl">
-              တက္ကသိုလ်စာရင်း မရှိသေးပါ။ အင်တာနက်ဖွင့်၍ Sync လုပ်ပါ။
-            </p>
-          ) : (
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {registry.map((uni) => (
-                <div
-                  key={uni.uni_id}
-                  className="bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl flex items-center justify-between"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-800 truncate">{uni.name}</p>
-                    <p className="text-[10px] font-mono text-indigo-600">{uni.uni_id}</p>
-                  </div>
-                  <span className="text-[10px] bg-emerald-100 text-emerald-700 font-medium px-2 py-0.5 rounded-full">
-                    Verified
-                  </span>
-                </div>
-              ))}
+        {/* Link to Separate Trusted Universities Page */}
+        <Link
+          to="/universities"
+          className="bg-white hover:bg-slate-50 border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between transition"
+        >
+          <div className="flex items-center gap-3">
+            <div className="bg-indigo-50 text-indigo-600 p-2 rounded-xl">
+              <Building2 className="w-5 h-5" />
             </div>
-          )}
-        </section>
+            <div>
+              <p className="text-sm font-semibold text-slate-800">Trusted Universities</p>
+              <p className="text-xs text-slate-500">
+                စာရင်းသွင်းထားသော တက္ကသိုလ် ({registry.length}) ခုကို ကြည့်ရန်
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-medium text-indigo-600">View →</span>
+        </Link>
       </main>
     </div>
   );
