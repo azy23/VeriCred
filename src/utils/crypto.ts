@@ -3,6 +3,7 @@ import { decodeUTF8, encodeBase64, decodeBase64 } from 'tweetnacl-util';
 
 // ဘွဲ့လက်မှတ်တွင် ပါဝင်မည့် အချက်အလက်ပုံစံ
 export interface CertificateData {
+  keyId?: string;
   uniId: string;        // တက္ကသိုလ် ID (ဥပမာ - "UY-001")
   certId: string;       // လက်မှတ်အမှတ်စဉ် (ဥပမာ - "2026-CS-0045")
   studentName: string;  // ကျောင်းသားအမည်

@@ -16,14 +16,14 @@ import {
   Clock,
 } from 'lucide-react';
 import { verifyCertificate, type SignedQRPayload } from '../utils/crypto';
-import { supabase, type UniversityRecord } from '../utils/supabase';
+import { supabase, type UniversityKeyRecord } from '../utils/supabase';
 
-const REGISTRY_KEY = 'vericred_offline_registry';
+const REGISTRY_KEY = 'vericred_offline_registry_v2';
 const LAST_SYNC_KEY = 'vericred_last_sync_time';
 
 type ScanStatus =
   | { state: 'idle' }
-  | { state: 'valid'; payload: SignedQRPayload; uniName: string }
+  | { state: 'valid'; payload: SignedQRPayload; uniName: string; keyId: string }
   | { state: 'invalid'; reason: string }
   | { state: 'unknown_uni'; uniId: string };
 
@@ -34,8 +34,8 @@ export default function VerifierPWA() {
   const [scanResult, setScanResult] = useState<ScanStatus>({ state: 'idle' });
   const [cameraError, setCameraError] = useState<string | null>(null);
 
-  // ဖုန်းထဲတွင် သိမ်းထားသော တက္ကသိုလ် Public Key များ
-  const [registry, setRegistry] = useState<UniversityRecord[]>(() => {
+  // ဖုန်းထဲတွင် သိမ်းထားသော တက္ကသိုလ် Public Key Version များ
+  const [registry, setRegistry] = useState<UniversityKeyRecord[]>(() => {
     try {
       const saved = localStorage.getItem(REGISTRY_KEY);
       return saved ? JSON.parse(saved) : [];
@@ -52,14 +52,14 @@ export default function VerifierPWA() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Supabase မှ တက္ကသိုလ် Public Key များကို Sync ဆွဲယူခြင်း
+  // Supabase (university_keys) မှ တက္ကသိုလ် Public Key များကို Sync ဆွဲယူခြင်း
   const syncRegistry = useCallback(async () => {
     if (!navigator.onLine) return;
     setIsSyncing(true);
     try {
       const { data, error } = await supabase
-        .from('universities')
-        .select('uni_id, name, public_key, updated_at')
+        .from('university_keys')
+        .select('key_id, uni_id, name, public_key, created_at')
         .order('name', { ascending: true });
 
       if (!error && data) {
@@ -97,7 +97,7 @@ export default function VerifierPWA() {
     };
   }, [syncRegistry]);
 
-  // QR Code ကို Offline Cryptography ဖြင့် စစ်ဆေးခြင်း
+  // QR Code ကို Offline Cryptography ဖြင့် စစ်ဆေးခြင်း (Key Versioning Support)
   const processDecodedText = (decodedText: string) => {
     try {
       const payload: SignedQRPayload = JSON.parse(decodedText);
@@ -109,15 +109,27 @@ export default function VerifierPWA() {
         return;
       }
 
-      const matchedUni = registry.find((u) => u.uni_id === payload.d.uniId);
+      // keyId ပါလျှင် key_id ဖြင့် အတိအကျရှာမည်၊ မပါလျှင် uni_id ဖြင့် ရှာမည်
+      const matchedUni = payload.d.keyId
+        ? registry.find((u) => u.key_id === payload.d.keyId)
+        : registry.find((u) => u.uni_id === payload.d.uniId);
+
       if (!matchedUni) {
-        setScanResult({ state: 'unknown_uni', uniId: payload.d.uniId });
+        setScanResult({
+          state: 'unknown_uni',
+          uniId: payload.d.keyId || payload.d.uniId,
+        });
         return;
       }
 
       const isValid = verifyCertificate(payload, matchedUni.public_key);
       if (isValid) {
-        setScanResult({ state: 'valid', payload, uniName: matchedUni.name });
+        setScanResult({
+          state: 'valid',
+          payload,
+          uniName: matchedUni.name,
+          keyId: matchedUni.key_id,
+        });
       } else {
         setScanResult({
           state: 'invalid',
@@ -220,7 +232,7 @@ export default function VerifierPWA() {
               {isOnline ? <Wifi className="w-4 h-4 text-emerald-600" /> : <WifiOff className="w-4 h-4" />}
               <span>{isOnline ? 'Online (Auto-Sync Active)' : 'Offline Mode — အင်တာနက်မလိုဘဲ စစ်နိုင်ပါသည်'}</span>
             </div>
-            <span className="font-mono font-semibold">{registry.length} Unis</span>
+            <span className="font-mono font-semibold">{registry.length} Keys</span>
           </div>
           <div className={`flex items-center gap-1.5 text-[11px] ${isOnline ? 'text-emerald-700' : 'text-slate-400'}`}>
             <Clock className="w-3 h-3" />
@@ -304,7 +316,7 @@ export default function VerifierPWA() {
                   စစ်မှန်သော ဘွဲ့လက်မှတ် ဖြစ်ပါသည်
                 </h3>
                 <p className="text-[11px] text-emerald-700 font-medium">
-                  Ed25519 Offline Cryptographically Verified
+                  Ed25519 Verified • Key: {scanResult.keyId}
                 </p>
               </div>
             </div>
@@ -359,10 +371,10 @@ export default function VerifierPWA() {
             </div>
             <div>
               <h3 className="text-base font-bold text-amber-900">
-                တက္ကသိုလ်စာရင်း မတွေ့ပါ ({scanResult.uniId})
+                တက္ကသိုလ် Key မတွေ့ပါ ({scanResult.uniId})
               </h3>
               <p className="text-xs text-amber-800 mt-1">
-                အင်တာနက်ဖွင့်ပြီး အပေါ်ညာဘက်မှ Sync ခလုတ်ကို နှိပ်၍ နောက်ဆုံးရ တက္ကသိုလ်စာရင်းကို ရယူပါ။
+                အင်တာနက်ဖွင့်ပြီး အပေါ်ညာဘက်မှ Sync ခလုတ်ကို နှိပ်၍ နောက်ဆုံးရ တက္ကသိုလ် Key စာရင်းကို ရယူပါ။
               </p>
             </div>
           </section>
@@ -380,7 +392,7 @@ export default function VerifierPWA() {
             <div>
               <p className="text-sm font-semibold text-slate-800">Trusted Universities</p>
               <p className="text-xs text-slate-500">
-                စာရင်းသွင်းထားသော တက္ကသိုလ် ({registry.length}) ခုကို ကြည့်ရန်
+                စာရင်းသွင်းထားသော တက္ကသိုလ် Key ({registry.length}) ခုကို ကြည့်ရန်
               </p>
             </div>
           </div>

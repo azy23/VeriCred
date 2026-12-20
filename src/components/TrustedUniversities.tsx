@@ -10,9 +10,9 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { supabase, type UniversityRecord } from '../utils/supabase';
+import { supabase, type UniversityKeyRecord } from '../utils/supabase';
 
-const REGISTRY_KEY = 'vericred_offline_registry';
+const REGISTRY_KEY = 'vericred_offline_registry_v2';
 const LAST_SYNC_KEY = 'vericred_last_sync_time';
 
 export default function TrustedUniversities() {
@@ -20,7 +20,7 @@ export default function TrustedUniversities() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [registry, setRegistry] = useState<UniversityRecord[]>(() => {
+  const [registry, setRegistry] = useState<UniversityKeyRecord[]>(() => {
     try {
       const saved = localStorage.getItem(REGISTRY_KEY);
       return saved ? JSON.parse(saved) : [];
@@ -38,8 +38,8 @@ export default function TrustedUniversities() {
     setIsSyncing(true);
     try {
       const { data, error } = await supabase
-        .from('universities')
-        .select('uni_id, name, public_key, updated_at')
+        .from('university_keys')
+        .select('key_id, uni_id, name, public_key, created_at')
         .order('name', { ascending: true });
 
       if (!error && data) {
@@ -74,7 +74,8 @@ export default function TrustedUniversities() {
   const filteredUnis = registry.filter(
     (uni) =>
       uni.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      uni.uni_id.toLowerCase().includes(searchQuery.toLowerCase())
+      uni.uni_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      uni.key_id.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   return (
@@ -92,7 +93,7 @@ export default function TrustedUniversities() {
             </Link>
             <div>
               <h1 className="text-base font-bold tracking-tight">Trusted Universities</h1>
-              <p className="text-[11px] text-slate-400">Verified Institutions Registry</p>
+              <p className="text-[11px] text-slate-400">Verified Institution Keys Registry</p>
             </div>
           </div>
 
@@ -121,7 +122,7 @@ export default function TrustedUniversities() {
               {isOnline ? <Wifi className="w-4 h-4 text-emerald-600" /> : <WifiOff className="w-4 h-4" />}
               <span>{isOnline ? 'Online Registry' : 'Offline Cached Registry'}</span>
             </div>
-            <span className="font-mono font-semibold">{registry.length} Unis</span>
+            <span className="font-mono font-semibold">{registry.length} Keys</span>
           </div>
           <div className={`flex items-center gap-1.5 text-[11px] ${isOnline ? 'text-emerald-700' : 'text-slate-400'}`}>
             <Clock className="w-3 h-3" />
@@ -134,7 +135,7 @@ export default function TrustedUniversities() {
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="တက္ကသိုလ်အမည် သို့မဟုတ် ID ဖြင့် ရှာရန်..."
+            placeholder="တက္ကသိုလ်အမည် သို့မဟုတ် Key ID ဖြင့် ရှာရန်..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-3 text-sm bg-white rounded-2xl border border-slate-200 shadow-sm focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -152,7 +153,7 @@ export default function TrustedUniversities() {
           ) : (
             filteredUnis.map((uni) => (
               <div
-                key={uni.uni_id}
+                key={uni.key_id}
                 className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -161,7 +162,7 @@ export default function TrustedUniversities() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900 truncate">{uni.name}</p>
-                    <p className="text-xs font-mono text-indigo-600">{uni.uni_id}</p>
+                    <p className="text-xs font-mono text-indigo-600">{uni.key_id}</p>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1 text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium px-2.5 py-1 rounded-full shrink-0">

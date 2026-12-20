@@ -5,9 +5,10 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-export interface UniversityRecord {
+export interface UniversityKeyRecord {
+  key_id: string;
   uni_id: string;
   name: string;
   public_key: string;
-  updated_at?: string;
+  created_at?: string;
 }

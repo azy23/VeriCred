@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { Session } from '@supabase/supabase-js';
 import {
@@ -14,6 +14,8 @@ import {
   CloudUpload,
   Lock,
   X,
+  Download,
+  Upload,
 } from 'lucide-react';
 import {
   generateUniversityKeys,
@@ -31,11 +33,18 @@ interface ConfirmConfig {
   onConfirm: () => void;
 }
 
+interface KeyBackupFile {
+  uniId: string;
+  uniName: string;
+  keyVersion: string;
+  keyId: string;
+  publicKey: string;
+  privateKey: string;
+}
+
 export default function AdminPortal() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-
-  // Confirm Popup State
   const [confirmModal, setConfirmModal] = useState<ConfirmConfig | null>(null);
 
   // Login Form States
@@ -44,11 +53,13 @@ export default function AdminPortal() {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // Issuer States
+  // Key & University States
   const [keys, setKeys] = useState<{ publicKey: string; privateKey: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<'pub' | 'priv' | null>(null);
   const [uniName, setUniName] = useState('University of Yangon');
+  const [keyVersion, setKeyVersion] = useState('v1');
   const [publishStatus, setPublishStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const keyFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [formData, setFormData] = useState<CertificateData>({
     uniId: 'UY-001',
@@ -59,6 +70,9 @@ export default function AdminPortal() {
   });
 
   const [signedPayload, setSignedPayload] = useState<SignedQRPayload | null>(null);
+
+  // Active Key ID (ဥပမာ - UY-001-v1)
+  const activeKeyId = `${formData.uniId.trim()}-${keyVersion.trim()}`;
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -82,11 +96,57 @@ export default function AdminPortal() {
     setLoggingIn(false);
   };
 
-  // ၁။ Logout အတွက် Confirm Popup ဖွင့်ခြင်း
+  // Key ဖိုင် Download သိမ်းခြင်း
+  const handleDownloadKeyBackup = () => {
+    if (!keys) return;
+    const backup: KeyBackupFile = {
+      uniId: formData.uniId.trim(),
+      uniName: uniName.trim(),
+      keyVersion: keyVersion.trim(),
+      keyId: activeKeyId,
+      publicKey: keys.publicKey,
+      privateKey: keys.privateKey,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `VeriCred-Key-${activeKeyId}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // သိမ်းထားသော Key ဖိုင်ကို ပြန်ထည့်ခြင်း (Import)
+  const handleImportKeyFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const parsed: KeyBackupFile = JSON.parse(event.target?.result as string);
+        if (!parsed.publicKey || !parsed.privateKey || !parsed.uniId) {
+          alert('VeriCred Key Backup ဖိုင်အမှန် မဟုတ်ပါ။');
+          return;
+        }
+        setKeys({ publicKey: parsed.publicKey, privateKey: parsed.privateKey });
+        setUniName(parsed.uniName || uniName);
+        setKeyVersion(parsed.keyVersion || 'v1');
+        setFormData((prev) => ({ ...prev, uniId: parsed.uniId }));
+        setSignedPayload(null);
+        setPublishStatus('idle');
+      } catch {
+        alert('Key ဖိုင်ကို ဖတ်၍မရပါ။ ဖိုင်ပုံစံ မှားယွင်းနေပါသည်။');
+      } finally {
+        if (keyFileInputRef.current) keyFileInputRef.current.value = '';
+      }
+    };
+    reader.readAsText(file);
+  };
+
   const requestLogout = () => {
     setConfirmModal({
       title: 'Logout ထွက်မှာ သေချာပါသလား?',
-      message: 'Admin Portal မှ ထွက်လိုက်ပါက ယခုထုတ်ထားသော Key များ မျက်နှာပြင်ပေါ်မှ ပျောက်သွားပါမည်။',
+      message: 'Admin Portal မှ ထွက်လိုက်ပါက ယခုထုတ်ထားသော Key များ မျက်နှာပြင်ပေါ်မှ ပျောက်သွားပါမည်။ Download Backup သိမ်းထားပြီးမှ ထွက်ပါ။',
       confirmText: 'Logout ထွက်မည်',
       variant: 'danger',
       onConfirm: async () => {
@@ -96,13 +156,12 @@ export default function AdminPortal() {
     });
   };
 
-  // ၂။ Key အသစ်ထုတ်ရန် Confirm Popup ဖွင့်ခြင်း
   const requestGenerateKeys = () => {
     setConfirmModal({
-      title: keys ? 'Key အသစ် ထပ်ထုတ်မှာ သေချာပါသလား?' : 'Key Pair အသစ်ထုတ်မှာ သေချာပါသလား?',
+      title: keys ? 'Key Version အသစ်ထုတ်မှာ သေချာပါသလား?' : 'Key Pair အသစ်ထုတ်မှာ သေချာပါသလား?',
       message: keys
-        ? 'Key အသစ်ထုတ်လိုက်ပါက လက်ရှိ Key အဟောင်း ပျောက်သွားပါမည်။ Private Key အဟောင်းကို သိမ်းထားပြီးမှ ဆက်လုပ်ပါ။'
-        : 'တက္ကသိုလ်အတွက် Public Key နှင့် Private Key အသစ်တစ်စုံ ထုတ်ယူပါမည်။',
+        ? `Key အသစ်ထုတ်မည်ဆိုပါက အရင်လက်မှတ်များ မပျက်စေရန် Key Version ကို (ဥပမာ - v2) ပြောင်းပြီးမှ Cloud ပေါ်တင်ပါ။`
+        : `${activeKeyId} အတွက် Public Key နှင့် Private Key အသစ်တစ်စုံ ထုတ်ယူပါမည်။`,
       confirmText: 'Key ထုတ်မည်',
       variant: keys ? 'danger' : 'primary',
       onConfirm: () => {
@@ -114,22 +173,21 @@ export default function AdminPortal() {
     });
   };
 
-  // ၃။ Cloud ပေါ် Public Key တင်ရန် Confirm Popup ဖွင့်ခြင်း
   const requestPublishPublicKey = () => {
     if (!keys) return;
     setConfirmModal({
-      title: 'Public Key ကို Cloud ပေါ်တင်မှာ သေချာပါသလား?',
-      message: `${uniName} (${formData.uniId}) ၏ Public Key ကို Supabase Cloud ပေါ်သို့ တင်ပါမည်။ Verifier App များတွင် ဤ Key အသစ်ဖြင့် စစ်ဆေးသွားပါမည်။`,
+      title: `Key (${activeKeyId}) ကို Cloud ပေါ်တင်မှာ သေချာပါသလား?`,
+      message: `${uniName} ၏ Public Key Version (${activeKeyId}) ကို Supabase Cloud ပေါ်သို့ တင်ပါမည်။ အရင် Version အဟောင်းများကို မဖျက်ဘဲ ဆက်လက်သိမ်းထားပေးပါမည်။`,
       confirmText: 'Cloud ပေါ်တင်မည်',
       variant: 'primary',
       onConfirm: async () => {
         setConfirmModal(null);
         setPublishStatus('saving');
-        const { error } = await supabase.from('universities').upsert({
+        const { error } = await supabase.from('university_keys').upsert({
+          key_id: activeKeyId,
           uni_id: formData.uniId.trim(),
           name: uniName.trim(),
           public_key: keys.publicKey,
-          updated_at: new Date().toISOString(),
         });
 
         if (error) {
@@ -142,20 +200,23 @@ export default function AdminPortal() {
     });
   };
 
-  // ၄။ ဘွဲ့လက်မှတ် QR ထုတ်ရန် Confirm Popup ဖွင့်ခြင်း
   const requestIssueCertificate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!keys) {
-      alert('ကျေးဇူးပြု၍ တက္ကသိုလ် Key အရင်ထုတ်ပေးပါ။');
+      alert('ကျေးဇူးပြု၍ တက္ကသိုလ် Key အရင်ထုတ် (သို့မဟုတ် Import) လုပ်ပေးပါ။');
       return;
     }
     setConfirmModal({
       title: 'ဘွဲ့လက်မှတ် QR ထုတ်မှာ သေချာပါသလား?',
-      message: `ကျောင်းသားအမည် "${formData.studentName}" (${formData.certId}) အတွက် ဒစ်ဂျစ်တယ်လက်မှတ်ထိုးပြီး QR Code ထုတ်ပေးပါမည်။`,
+      message: `ကျောင်းသား "${formData.studentName}" (${formData.certId}) အတွက် Key (${activeKeyId}) ဖြင့် လက်မှတ်ထိုးပြီး QR Code ထုတ်ပေးပါမည်။`,
       confirmText: 'QR ထုတ်မည်',
       variant: 'primary',
       onConfirm: () => {
-        setSignedPayload(signCertificate(formData, keys.privateKey));
+        const dataWithKeyId: CertificateData = {
+          ...formData,
+          keyId: activeKeyId,
+        };
+        setSignedPayload(signCertificate(dataWithKeyId, keys.privateKey));
         setConfirmModal(null);
       },
     });
@@ -256,21 +317,39 @@ export default function AdminPortal() {
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-8 space-y-8 print:p-0 print:m-0 print:max-w-none">
-        {/* Step 1: University Key Management */}
-        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 print:hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+        {/* Step 1: University Key Management & Backup */}
+        <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 print:hidden space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="bg-indigo-50 p-2.5 rounded-xl text-indigo-600">
                 <Key className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-slate-800">1. University Cryptographic Keys</h2>
+                <h2 className="text-lg font-semibold text-slate-800">
+                  1. University Keys & Backup ({activeKeyId})
+                </h2>
                 <p className="text-sm text-slate-500">
-                  Key ထုတ်ပြီး Public Key ကို Cloud ပေါ်တင်ပါ (Verifier PWA များတွင် Auto-Sync ဖြစ်သွားပါမည်)။
+                  Key ကို တစ်ကြိမ်ထုတ်ပြီး ဖိုင်အဖြစ်သိမ်းထားပါ။ နောက်တစ်ခါ ပြန်ဝင်လျှင် Import Key ဖြင့် ပြန်သုံးပါ။
                 </p>
               </div>
             </div>
+
             <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => keyFileInputRef.current?.click()}
+                className="inline-flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-medium px-4 py-2.5 rounded-xl transition cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                Import Key File
+              </button>
+              <input
+                ref={keyFileInputRef}
+                type="file"
+                accept=".json"
+                onChange={handleImportKeyFile}
+                className="hidden"
+              />
+
               <button
                 onClick={requestGenerateKeys}
                 className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition cursor-pointer"
@@ -278,26 +357,51 @@ export default function AdminPortal() {
                 <RefreshCw className="w-4 h-4" />
                 {keys ? 'Generate New Keys' : 'Generate Key Pair'}
               </button>
+
               {keys && (
-                <button
-                  onClick={requestPublishPublicKey}
-                  disabled={publishStatus === 'saving'}
-                  className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition cursor-pointer"
-                >
-                  {publishStatus === 'saved' ? <Check className="w-4 h-4" /> : <CloudUpload className="w-4 h-4" />}
-                  {publishStatus === 'saving'
-                    ? 'Publishing...'
-                    : publishStatus === 'saved'
-                    ? 'Published to Cloud!'
-                    : 'Publish Public Key to Cloud'}
-                </button>
+                <>
+                  <button
+                    onClick={handleDownloadKeyBackup}
+                    className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download Backup
+                  </button>
+                  <button
+                    onClick={requestPublishPublicKey}
+                    disabled={publishStatus === 'saving'}
+                    className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition cursor-pointer"
+                  >
+                    {publishStatus === 'saved' ? <Check className="w-4 h-4" /> : <CloudUpload className="w-4 h-4" />}
+                    {publishStatus === 'saving'
+                      ? 'Publishing...'
+                      : publishStatus === 'saved'
+                      ? 'Published!'
+                      : 'Publish to Cloud'}
+                  </button>
+                </>
               )}
             </div>
           </div>
 
+          {/* Key Version Input */}
+          <div className="flex flex-wrap items-center gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+            <label className="text-xs font-semibold text-slate-700">Key Version:</label>
+            <input
+              type="text"
+              value={keyVersion}
+              onChange={(e) => setKeyVersion(e.target.value)}
+              placeholder="v1"
+              className="w-24 px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <span className="text-xs text-slate-500">
+              Active Key ID: <strong className="font-mono text-indigo-700">{activeKeyId}</strong> (Key အသစ်ပြောင်းလိုပါက v2, v3 စသည်ဖြင့် ပြောင်းပေးပါ)
+            </span>
+          </div>
+
           {publishStatus === 'error' && (
-            <div className="mb-4 bg-red-50 text-red-700 text-xs p-3 rounded-xl border border-red-200">
-              Cloud ပေါ်တင်ရာတွင် Error ဖြစ်နေပါသည်။ Supabase Table နှင့် Policy ကို ပြန်စစ်ပါ။
+            <div className="bg-red-50 text-red-700 text-xs p-3 rounded-xl border border-red-200">
+              Cloud ပေါ်တင်ရာတွင် Error ဖြစ်နေပါသည်။ Supabase တွင် `university_keys` Table နှင့် Policy ကို စစ်ဆေးပါ။
             </div>
           )}
 
@@ -305,7 +409,7 @@ export default function AdminPortal() {
             <div className="grid md:grid-cols-2 gap-4">
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-xs font-semibold uppercase text-emerald-700">Public Key (Cloud ပေါ်တင်ရန်)</span>
+                  <span className="text-xs font-semibold uppercase text-emerald-700">Public Key ({activeKeyId})</span>
                   <button onClick={() => handleCopy(keys.publicKey, 'pub')} className="text-slate-500 hover:text-slate-800 flex items-center gap-1 text-xs cursor-pointer">
                     {copiedKey === 'pub' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                     {copiedKey === 'pub' ? 'Copied' : 'Copy'}
@@ -320,7 +424,7 @@ export default function AdminPortal() {
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-xs font-semibold uppercase text-amber-800 flex items-center gap-1">
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    Private Key (ရုံးတွင် လျှို့ဝှက်သိမ်းရန်)
+                    Private Key (Download Backup ဖြင့် သိမ်းထားပါ)
                   </span>
                   <button onClick={() => handleCopy(keys.privateKey, 'priv')} className="text-amber-700 hover:text-amber-900 flex items-center gap-1 text-xs cursor-pointer">
                     {copiedKey === 'priv' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
@@ -334,7 +438,7 @@ export default function AdminPortal() {
             </div>
           ) : (
             <div className="text-center py-6 bg-slate-50 rounded-xl border border-dashed border-slate-300 text-sm text-slate-500">
-              ဘွဲ့လက်မှတ်မထုတ်မီ <strong>Generate Key Pair</strong> ခလုတ်ကို နှိပ်ပါ။
+              သိမ်းထားသော Key ဖိုင်ရှိပါက <strong>Import Key File</strong> နှိပ်ပါ (သို့မဟုတ်) <strong>Generate Key Pair</strong> ဖြင့် အသစ်ထုတ်ပါ။
             </div>
           )}
         </section>
@@ -432,7 +536,7 @@ export default function AdminPortal() {
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
                     <div className="space-y-3 flex-1">
                       <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md">
-                        VERIFIED DIGITAL CREDENTIAL • {signedPayload.d.uniId}
+                        VERIFIED DIGITAL CREDENTIAL • {signedPayload.d.keyId || signedPayload.d.uniId}
                       </div>
                       <h3 className="text-2xl font-serif font-bold text-slate-900">
                         {signedPayload.d.studentName}
@@ -470,7 +574,7 @@ export default function AdminPortal() {
         </div>
       </main>
 
-      {/* Reusable Confirmation Modal Popup */}
+      {/* Confirmation Modal Popup */}
       {confirmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 print:hidden">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-200">
