@@ -13,6 +13,7 @@ import {
   LogOut,
   CloudUpload,
   Lock,
+  X,
 } from 'lucide-react';
 import {
   generateUniversityKeys,
@@ -22,9 +23,20 @@ import {
 } from '../utils/crypto';
 import { supabase } from '../utils/supabase';
 
+interface ConfirmConfig {
+  title: string;
+  message: string;
+  confirmText: string;
+  variant: 'danger' | 'primary';
+  onConfirm: () => void;
+}
+
 export default function AdminPortal() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+
+  // Confirm Popup State
+  const [confirmModal, setConfirmModal] = useState<ConfirmConfig | null>(null);
 
   // Login Form States
   const [email, setEmail] = useState('');
@@ -70,48 +82,89 @@ export default function AdminPortal() {
     setLoggingIn(false);
   };
 
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
-  };
-
-  const handleGenerateKeys = () => {
-    setKeys(generateUniversityKeys());
-    setSignedPayload(null);
-    setPublishStatus('idle');
-  };
-
-  // Public Key ကို Supabase Cloud ပေါ်သို့ တင်ခြင်း (Private Key လုံးဝမတင်ပါ)
-  const handlePublishPublicKey = async () => {
-    if (!keys) return;
-    setPublishStatus('saving');
-    const { error } = await supabase.from('universities').upsert({
-      uni_id: formData.uniId.trim(),
-      name: uniName.trim(),
-      public_key: keys.publicKey,
-      updated_at: new Date().toISOString(),
+  // ၁။ Logout အတွက် Confirm Popup ဖွင့်ခြင်း
+  const requestLogout = () => {
+    setConfirmModal({
+      title: 'Logout ထွက်မှာ သေချာပါသလား?',
+      message: 'Admin Portal မှ ထွက်လိုက်ပါက ယခုထုတ်ထားသော Key များ မျက်နှာပြင်ပေါ်မှ ပျောက်သွားပါမည်။',
+      confirmText: 'Logout ထွက်မည်',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmModal(null);
+        await supabase.auth.signOut();
+      },
     });
+  };
 
-    if (error) {
-      setPublishStatus('error');
-    } else {
-      setPublishStatus('saved');
-      setTimeout(() => setPublishStatus('idle'), 3000);
+  // ၂။ Key အသစ်ထုတ်ရန် Confirm Popup ဖွင့်ခြင်း
+  const requestGenerateKeys = () => {
+    setConfirmModal({
+      title: keys ? 'Key အသစ် ထပ်ထုတ်မှာ သေချာပါသလား?' : 'Key Pair အသစ်ထုတ်မှာ သေချာပါသလား?',
+      message: keys
+        ? 'Key အသစ်ထုတ်လိုက်ပါက လက်ရှိ Key အဟောင်း ပျောက်သွားပါမည်။ Private Key အဟောင်းကို သိမ်းထားပြီးမှ ဆက်လုပ်ပါ။'
+        : 'တက္ကသိုလ်အတွက် Public Key နှင့် Private Key အသစ်တစ်စုံ ထုတ်ယူပါမည်။',
+      confirmText: 'Key ထုတ်မည်',
+      variant: keys ? 'danger' : 'primary',
+      onConfirm: () => {
+        setKeys(generateUniversityKeys());
+        setSignedPayload(null);
+        setPublishStatus('idle');
+        setConfirmModal(null);
+      },
+    });
+  };
+
+  // ၃။ Cloud ပေါ် Public Key တင်ရန် Confirm Popup ဖွင့်ခြင်း
+  const requestPublishPublicKey = () => {
+    if (!keys) return;
+    setConfirmModal({
+      title: 'Public Key ကို Cloud ပေါ်တင်မှာ သေချာပါသလား?',
+      message: `${uniName} (${formData.uniId}) ၏ Public Key ကို Supabase Cloud ပေါ်သို့ တင်ပါမည်။ Verifier App များတွင် ဤ Key အသစ်ဖြင့် စစ်ဆေးသွားပါမည်။`,
+      confirmText: 'Cloud ပေါ်တင်မည်',
+      variant: 'primary',
+      onConfirm: async () => {
+        setConfirmModal(null);
+        setPublishStatus('saving');
+        const { error } = await supabase.from('universities').upsert({
+          uni_id: formData.uniId.trim(),
+          name: uniName.trim(),
+          public_key: keys.publicKey,
+          updated_at: new Date().toISOString(),
+        });
+
+        if (error) {
+          setPublishStatus('error');
+        } else {
+          setPublishStatus('saved');
+          setTimeout(() => setPublishStatus('idle'), 3000);
+        }
+      },
+    });
+  };
+
+  // ၄။ ဘွဲ့လက်မှတ် QR ထုတ်ရန် Confirm Popup ဖွင့်ခြင်း
+  const requestIssueCertificate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!keys) {
+      alert('ကျေးဇူးပြု၍ တက္ကသိုလ် Key အရင်ထုတ်ပေးပါ။');
+      return;
     }
+    setConfirmModal({
+      title: 'ဘွဲ့လက်မှတ် QR ထုတ်မှာ သေချာပါသလား?',
+      message: `ကျောင်းသားအမည် "${formData.studentName}" (${formData.certId}) အတွက် ဒစ်ဂျစ်တယ်လက်မှတ်ထိုးပြီး QR Code ထုတ်ပေးပါမည်။`,
+      confirmText: 'QR ထုတ်မည်',
+      variant: 'primary',
+      onConfirm: () => {
+        setSignedPayload(signCertificate(formData, keys.privateKey));
+        setConfirmModal(null);
+      },
+    });
   };
 
   const handleCopy = (text: string, type: 'pub' | 'priv') => {
     navigator.clipboard.writeText(text);
     setCopiedKey(type);
     setTimeout(() => setCopiedKey(null), 2000);
-  };
-
-  const handleIssueCertificate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!keys) {
-      alert('ကျေးဇူးပြု၍ တက္ကသိုလ် Key အရင်ထုတ်ပေးပါ။');
-      return;
-    }
-    setSignedPayload(signCertificate(formData, keys.privateKey));
   };
 
   if (authLoading) {
@@ -122,7 +175,6 @@ export default function AdminPortal() {
     );
   }
 
-  // Login မဝင်ရသေးပါက Admin Login Screen ပြမည်
   if (!session) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -194,7 +246,7 @@ export default function AdminPortal() {
             </div>
           </div>
           <button
-            onClick={handleLogout}
+            onClick={requestLogout}
             className="flex items-center gap-2 text-xs bg-slate-800 hover:bg-red-600/90 text-slate-200 hover:text-white px-3.5 py-2 rounded-xl transition cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
@@ -220,7 +272,7 @@ export default function AdminPortal() {
             </div>
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={handleGenerateKeys}
+                onClick={requestGenerateKeys}
                 className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
@@ -228,7 +280,7 @@ export default function AdminPortal() {
               </button>
               {keys && (
                 <button
-                  onClick={handlePublishPublicKey}
+                  onClick={requestPublishPublicKey}
                   disabled={publishStatus === 'saving'}
                   className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition cursor-pointer"
                 >
@@ -300,7 +352,7 @@ export default function AdminPortal() {
               </div>
             </div>
 
-            <form onSubmit={handleIssueCertificate} className="space-y-4">
+            <form onSubmit={requestIssueCertificate} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">University Name</label>
                 <input
@@ -417,6 +469,55 @@ export default function AdminPortal() {
           </section>
         </div>
       </main>
+
+      {/* Reusable Confirmation Modal Popup */}
+      {confirmModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 print:hidden">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-200">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`p-2.5 rounded-xl shrink-0 ${
+                    confirmModal.variant === 'danger'
+                      ? 'bg-red-50 text-red-600'
+                      : 'bg-indigo-50 text-indigo-600'
+                  }`}
+                >
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-bold text-slate-900">{confirmModal.title}</h3>
+              </div>
+              <button
+                onClick={() => setConfirmModal(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-600 leading-relaxed">{confirmModal.message}</p>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                onClick={() => setConfirmModal(null)}
+                className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer"
+              >
+                မလုပ်တော့ပါ (Cancel)
+              </button>
+              <button
+                onClick={confirmModal.onConfirm}
+                className={`px-4 py-2.5 text-sm font-semibold text-white rounded-xl transition cursor-pointer ${
+                  confirmModal.variant === 'danger'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-slate-900 hover:bg-slate-800'
+                }`}
+              >
+                {confirmModal.confirmText}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
