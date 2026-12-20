@@ -12,3 +12,15 @@ export interface UniversityKeyRecord {
   public_key: string;
   created_at?: string;
 }
+
+export interface IssuedCertificateRecord {
+  cert_id: string;
+  uni_id: string;
+  key_id: string;
+  student_name: string;
+  degree: string;
+  grad_date: string;
+  signature: string;
+  issued_by?: string;
+  created_at?: string;
+}

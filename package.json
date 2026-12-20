@@ -20,7 +20,8 @@
     "react-router-dom": "^7.18.8",
     "tailwindcss": "^4.3.5",
     "tweetnacl": "^1.0.3",
-    "tweetnacl-util": "^0.15.1"
+    "tweetnacl-util": "^0.15.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -16,6 +16,9 @@ import {
   X,
   Download,
   Upload,
+  FileSpreadsheet,
+  History,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   generateUniversityKeys,
@@ -24,6 +27,8 @@ import {
   type SignedQRPayload,
 } from '../utils/crypto';
 import { supabase } from '../utils/supabase';
+import BulkIssuance from './BulkIssuance';
+import IssuedHistory from './IssuedHistory';
 
 interface ConfirmConfig {
   title: string;
@@ -47,6 +52,9 @@ export default function AdminPortal() {
   const [authLoading, setAuthLoading] = useState(true);
   const [confirmModal, setConfirmModal] = useState<ConfirmConfig | null>(null);
 
+  // Admin Portal Sub-tabs: 'single' | 'bulk' | 'history'
+  const [activeTab, setActiveTab] = useState<'single' | 'bulk' | 'history'>('single');
+
   // Login Form States
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -61,6 +69,7 @@ export default function AdminPortal() {
   const [publishStatus, setPublishStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const keyFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Single Issuance States
   const [formData, setFormData] = useState<CertificateData>({
     uniId: 'UY-001',
     certId: '2026-CS-0001',
@@ -68,10 +77,9 @@ export default function AdminPortal() {
     degree: 'B.C.Sc (Hons) in Computer Science',
     gradDate: '2026-12-20',
   });
-
   const [signedPayload, setSignedPayload] = useState<SignedQRPayload | null>(null);
+  const [dbSaveStatus, setDbSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
-  // Active Key ID (ဥပမာ - UY-001-v1)
   const activeKeyId = `${formData.uniId.trim()}-${keyVersion.trim()}`;
 
   useEffect(() => {
@@ -200,6 +208,7 @@ export default function AdminPortal() {
     });
   };
 
+  // Single Certificate ထုတ်ပြီး Supabase Database ထဲသို့ အလိုအလျောက်သိမ်းခြင်း
   const requestIssueCertificate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!keys) {
@@ -207,17 +216,37 @@ export default function AdminPortal() {
       return;
     }
     setConfirmModal({
-      title: 'ဘွဲ့လက်မှတ် QR ထုတ်မှာ သေချာပါသလား?',
-      message: `ကျောင်းသား "${formData.studentName}" (${formData.certId}) အတွက် Key (${activeKeyId}) ဖြင့် လက်မှတ်ထိုးပြီး QR Code ထုတ်ပေးပါမည်။`,
-      confirmText: 'QR ထုတ်မည်',
+      title: 'ဘွဲ့လက်မှတ် QR ထုတ်ပြီး Database သိမ်းမှာ သေချာပါသလား?',
+      message: `ကျောင်းသား "${formData.studentName}" (${formData.certId}) အတွက် Key (${activeKeyId}) ဖြင့် လက်မှတ်ထိုးပြီး Database တွင် မှတ်တမ်းတင်ပါမည်။`,
+      confirmText: 'QR ထုတ်၍ သိမ်းမည်',
       variant: 'primary',
-      onConfirm: () => {
+      onConfirm: async () => {
+        setConfirmModal(null);
         const dataWithKeyId: CertificateData = {
           ...formData,
           keyId: activeKeyId,
         };
-        setSignedPayload(signCertificate(dataWithKeyId, keys.privateKey));
-        setConfirmModal(null);
+        const payload = signCertificate(dataWithKeyId, keys.privateKey);
+        setSignedPayload(payload);
+
+        // Supabase issued_certificates Table ထဲသို့ သိမ်းခြင်း
+        setDbSaveStatus('saving');
+        const { error } = await supabase.from('issued_certificates').upsert({
+          cert_id: payload.d.certId,
+          uni_id: payload.d.uniId,
+          key_id: activeKeyId,
+          student_name: payload.d.studentName,
+          degree: payload.d.degree,
+          grad_date: payload.d.gradDate,
+          signature: payload.s,
+          issued_by: session?.user.email || 'admin',
+        });
+
+        if (error) {
+          setDbSaveStatus('error');
+        } else {
+          setDbSaveStatus('saved');
+        }
       },
     });
   };
@@ -316,7 +345,7 @@ export default function AdminPortal() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-6 py-8 space-y-8 print:p-0 print:m-0 print:max-w-none">
+      <main className="max-w-6xl mx-auto px-6 py-8 space-y-6 print:p-0 print:m-0 print:max-w-none">
         {/* Step 1: University Key Management & Backup */}
         <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 print:hidden space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -384,7 +413,7 @@ export default function AdminPortal() {
             </div>
           </div>
 
-          {/* Key Version Input */}
+          {/* Key Version & University ID Quick Bar */}
           <div className="flex flex-wrap items-center gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
             <label className="text-xs font-semibold text-slate-700">Key Version:</label>
             <input
@@ -395,7 +424,7 @@ export default function AdminPortal() {
               className="w-24 px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <span className="text-xs text-slate-500">
-              Active Key ID: <strong className="font-mono text-indigo-700">{activeKeyId}</strong> (Key အသစ်ပြောင်းလိုပါက v2, v3 စသည်ဖြင့် ပြောင်းပေးပါ)
+              Active Key ID: <strong className="font-mono text-indigo-700">{activeKeyId}</strong>
             </span>
           </div>
 
@@ -443,135 +472,201 @@ export default function AdminPortal() {
           )}
         </section>
 
-        {/* Step 2: Issuance Form & Certificate Preview */}
-        <div className="grid lg:grid-cols-12 gap-8 print:block">
-          <section className="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-6 print:hidden">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="bg-emerald-50 p-2.5 rounded-xl text-emerald-600">
-                <Award className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-slate-800">2. Issue Certificate</h2>
-                <p className="text-sm text-slate-500">ကျောင်းသားအချက်အလက် ဖြည့်သွင်းပါ။</p>
-              </div>
-            </div>
+        {/* Sub-Navigation Tabs: Single Issue | Bulk Issue | Issued History */}
+        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 print:hidden">
+          <button
+            onClick={() => setActiveTab('single')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer ${
+              activeTab === 'single'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <Award className="w-4 h-4" />
+            Single Issue
+          </button>
 
-            <form onSubmit={requestIssueCertificate} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">University Name</label>
-                <input
-                  type="text"
-                  required
-                  value={uniName}
-                  onChange={(e) => setUniName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
+          <button
+            onClick={() => setActiveTab('bulk')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer ${
+              activeTab === 'bulk'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Bulk Issue (Excel / CSV)
+          </button>
+
+          <button
+            onClick={() => setActiveTab('history')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer ${
+              activeTab === 'history'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+            }`}
+          >
+            <History className="w-4 h-4" />
+            Issued History
+          </button>
+        </div>
+
+        {/* Tab 1: Single Certificate Issuance */}
+        {activeTab === 'single' && (
+          <div className="grid lg:grid-cols-12 gap-8 print:block">
+            <section className="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-6 print:hidden">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="bg-emerald-50 p-2.5 rounded-xl text-emerald-600">
+                  <Award className="w-5 h-5" />
+                </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">University ID</label>
+                  <h2 className="text-lg font-semibold text-slate-800">2. Issue Single Certificate</h2>
+                  <p className="text-sm text-slate-500">ကျောင်းသားအချက်အလက် ဖြည့်သွင်းပါ။</p>
+                </div>
+              </div>
+
+              <form onSubmit={requestIssueCertificate} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">University Name</label>
                   <input
                     type="text"
                     required
-                    value={formData.uniId}
-                    onChange={(e) => setFormData({ ...formData, uniId: e.target.value })}
+                    value={uniName}
+                    onChange={(e) => setUniName(e.target.value)}
                     className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Certificate No.</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.certId}
-                    onChange={(e) => setFormData({ ...formData, certId: e.target.value })}
-                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Student Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.studentName}
-                  onChange={(e) => setFormData({ ...formData, studentName: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Degree Title</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.degree}
-                  onChange={(e) => setFormData({ ...formData, degree: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Graduation Date</label>
-                <input
-                  type="date"
-                  required
-                  value={formData.gradDate}
-                  onChange={(e) => setFormData({ ...formData, gradDate: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={!keys}
-                className="w-full bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white font-medium py-3 rounded-xl transition cursor-pointer mt-2"
-              >
-                Sign & Generate QR Certificate
-              </button>
-            </form>
-          </section>
-
-          <section className="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col justify-between print:border-0 print:shadow-none print:p-0">
-            {signedPayload ? (
-              <div>
-                <div className="border-2 border-slate-800 rounded-xl p-6 bg-gradient-to-br from-white to-slate-50">
-                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
-                    <div className="space-y-3 flex-1">
-                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md">
-                        VERIFIED DIGITAL CREDENTIAL • {signedPayload.d.keyId || signedPayload.d.uniId}
-                      </div>
-                      <h3 className="text-2xl font-serif font-bold text-slate-900">
-                        {signedPayload.d.studentName}
-                      </h3>
-                      <p className="text-base font-medium text-slate-700">{signedPayload.d.degree}</p>
-                      <div className="pt-2 text-xs text-slate-500 space-y-1">
-                        <p>Certificate ID: <span className="font-mono text-slate-700">{signedPayload.d.certId}</span></p>
-                        <p>Issued Date: <span className="text-slate-700">{signedPayload.d.gradDate}</span></p>
-                      </div>
-                    </div>
-                    <div className="bg-white p-3 rounded-xl shadow-sm border border-slate-200 flex flex-col items-center">
-                      <QRCodeSVG value={JSON.stringify(signedPayload)} size={150} level="M" />
-                      <span className="text-[10px] font-medium text-slate-500 mt-2">Scan with VeriCred App</span>
-                    </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">University ID</label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.uniId}
+                      onChange={(e) => setFormData({ ...formData, uniId: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Certificate No.</label>
+                    <input
+                      type="text"
+                      required
+                      value={formData.certId}
+                      onChange={(e) => setFormData({ ...formData, certId: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
+                    />
                   </div>
                 </div>
-
-                <div className="mt-5 flex items-center gap-3 print:hidden">
-                  <button
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition cursor-pointer"
-                  >
-                    <Printer className="w-4 h-4" />
-                    Print Certificate (1 Page)
-                  </button>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Student Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.studentName}
+                    onChange={(e) => setFormData({ ...formData, studentName: e.target.value })}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
                 </div>
-              </div>
-            ) : (
-              <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center text-slate-400 border-2 border-dashed border-slate-200 rounded-xl p-6 print:hidden">
-                <Award className="w-12 h-12 mb-3 text-slate-300" />
-                <p className="text-sm font-medium text-slate-600">ဘွဲ့လက်မှတ် Preview ဤနေရာတွင် ပေါ်လာပါမည်</p>
-              </div>
-            )}
-          </section>
-        </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Degree Title</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.degree}
+                    onChange={(e) => setFormData({ ...formData, degree: e.target.value })}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Graduation Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={formData.gradDate}
+                    onChange={(e) => setFormData({ ...formData, gradDate: e.target.value })}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={!keys}
+                  className="w-full bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white font-medium py-3 rounded-xl transition cursor-pointer mt-2"
+                >
+                  Sign, Save to DB & Generate QR
+                </button>
+              </form>
+            </section>
+
+            <section className="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col justify-between print:border-0 print:shadow-none print:p-0">
+              {signedPayload ? (
+                <div>
+                  <div className="border-2 border-slate-800 rounded-xl p-6 bg-gradient-to-br from-white to-slate-50">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
+                      <div className="space-y-3 flex-1">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md">
+                          VERIFIED DIGITAL CREDENTIAL • {signedPayload.d.keyId || signedPayload.d.uniId}
+                        </div>
+                        <h3 className="text-2xl font-serif font-bold text-slate-900">
+                          {signedPayload.d.studentName}
+                        </h3>
+                        <p className="text-base font-medium text-slate-700">{signedPayload.d.degree}</p>
+                        <div className="pt-2 text-xs text-slate-500 space-y-1">
+                          <p>Certificate ID: <span className="font-mono text-slate-700">{signedPayload.d.certId}</span></p>
+                          <p>Issued Date: <span className="text-slate-700">{signedPayload.d.gradDate}</span></p>
+                        </div>
+                      </div>
+                      <div className="bg-white p-3 rounded-xl shadow-sm border border-slate-200 flex flex-col items-center">
+                        <QRCodeSVG value={JSON.stringify(signedPayload)} size={150} level="M" />
+                        <span className="text-[10px] font-medium text-slate-500 mt-2">Scan with VeriCred App</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+                    <button
+                      onClick={() => window.print()}
+                      className="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium px-5 py-2.5 rounded-xl transition cursor-pointer"
+                    >
+                      <Printer className="w-4 h-4" />
+                      Print Certificate (1 Page)
+                    </button>
+
+                    {dbSaveStatus === 'saved' && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl">
+                        <CheckCircle2 className="w-4 h-4" />
+                        Saved to Database
+                      </span>
+                    )}
+                    {dbSaveStatus === 'error' && (
+                      <span className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded-xl">
+                        DB Save Failed (Check SQL Table)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center text-slate-400 border-2 border-dashed border-slate-200 rounded-xl p-6 print:hidden">
+                  <Award className="w-12 h-12 mb-3 text-slate-300" />
+                  <p className="text-sm font-medium text-slate-600">ဘွဲ့လက်မှတ် Preview ဤနေရာတွင် ပေါ်လာပါမည်</p>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* Tab 2: Bulk Certificate Issuance (Excel/CSV) */}
+        {activeTab === 'bulk' && (
+          <BulkIssuance
+            keys={keys}
+            uniId={formData.uniId}
+            activeKeyId={activeKeyId}
+            adminEmail={session.user.email}
+          />
+        )}
+
+        {/* Tab 3: Issued Certificates History */}
+        {activeTab === 'history' && <IssuedHistory />}
       </main>
 
       {/* Confirmation Modal Popup */}
